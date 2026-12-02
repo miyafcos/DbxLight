@@ -54,11 +54,18 @@ internal sealed class StartupPreparation : IDisposable
     internal static StartupPreparation Begin(string statePath, string configPath, TimeSpan? time = null, int? folders = null,
         CancellationToken cancellation = default, Func<TimeSpan>? elapsedOverride = null) =>
         new(statePath, configPath, time ?? MaximumComparisonTime, folders ?? MaximumComparisonFolders, cancellation, elapsedOverride);
+    private long lastSaved = Stopwatch.GetTimestamp();
+    internal static readonly TimeSpan ProgressSaveInterval = TimeSpan.FromMilliseconds(250);
     internal void Update(string stage, int completed = 0, int total = 0)
     {
         CheckCancellation();
+        bool sameStage = state.Progress.Stage == stage && state.Progress.Total == total;
         state = state with { Progress = state.Progress with { Stage = stage, Completed = completed, Total = total } };
+        // Progress is advisory. Saving every item rewrote the file thousands of times per start
+        // and collided with readers; keep stage changes and the final item, thin the rest.
+        if (sameStage && completed < total && Stopwatch.GetElapsedTime(lastSaved) < ProgressSaveInterval) return;
         Save();
+        lastSaved = Stopwatch.GetTimestamp();
     }
     internal void CheckCancellation()
     {

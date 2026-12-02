@@ -10,6 +10,7 @@ internal static class Program
         var updatePort = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         updatePort.Start(); int unusedUpdatePort = ((System.Net.IPEndPoint)updatePort.LocalEndpoint).Port; updatePort.Stop();
         Environment.SetEnvironmentVariable("DBXL_UPDATE_FEED", $"http://127.0.0.1:{unusedUpdatePort}/");
+        if (args is ["--replace-retry"]) return ReplaceRetryTests.Run();
         if (args is ["--all"])
         {
             int Count(string name)
