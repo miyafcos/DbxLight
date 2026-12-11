@@ -19,24 +19,43 @@ FILES = sorted([
 ])
 
 
-def scan(files):
-    """Return (basename, byte offset) hits without printing identifying text."""
-    home = str(Path.home())
-    terms = {getpass.getuser(), home.replace("\\", "/"), home.replace("/", "\\")}
-    patterns = set()
-    for term in terms:
-        if term:
-            for variant in {term, term.lower(), term.upper(), term.casefold()}:
-                for encoding in ("utf-8", "utf-16le"):
-                    patterns.add(variant.encode(encoding))
+SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,})\b"),
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bsl\.[A-Za-z0-9_-]{40,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b"),
+)
+
+def scan_data(data, terms=()):
+    """Report positions and categories only. Scan UTF-8 and both alignments of UTF-16LE."""
+    hits = set()
+    for encoding, start in (("utf-8", 0), ("utf-16le", 0), ("utf-16le", 1)):
+        decoded = data[start:].decode(encoding, errors="surrogateescape" if encoding == "utf-8" else "replace")
+        def byte_offset(position):
+            errors = "surrogateescape" if encoding == "utf-8" else "replace"
+            return start + len(decoded[:position].encode(encoding, errors=errors))
+
+        for term in terms:
+            if term.strip():
+                forms = {term, term.replace("\\", "/"), term.replace("/", "\\")}
+                for form in forms | {form.replace("\\", "\\\\") for form in forms}:
+                    for match in re.finditer(re.escape(form), decoded, re.IGNORECASE):
+                        hits.add(("forbidden term", byte_offset(match.start())))
+        for pattern in SECRET_PATTERNS:
+            for match in pattern.finditer(decoded):
+                hits.add(("credential pattern", byte_offset(match.start())))
+    return sorted(hits)
+
+
+def scan(files, extra_terms=()):
+    terms = {str(Path.home()), getpass.getuser(), *extra_terms}
     hits, total = [], 0
     for path in sorted(files, key=lambda p: p.name):
         data = path.read_bytes()
         total += len(data)
-        offsets = set()
-        for pattern in patterns:
-            offsets.update(m.start() for m in re.finditer(re.escape(pattern), data, re.IGNORECASE))
-        hits.extend((path.name, offset) for offset in sorted(offsets))
+        hits.extend((path.name, offset) for _, offset in scan_data(data, terms))
     return hits, total
 
 
@@ -51,6 +70,7 @@ def main(argv=None):
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--license", type=Path)
     parser.add_argument("--version")
+    parser.add_argument("--scan-deny-list", type=Path, help="local UTF-8 file with one additional forbidden term per line")
     args = parser.parse_args(argv)
     source, out = args.source.resolve(), args.out.resolve()
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
@@ -106,7 +126,8 @@ def main(argv=None):
                                       ensure_ascii=True, separators=(",", ":")) + "\n",
                             encoding="utf-8", newline="\n")
         paths.append(manifest)
-        hits, size = scan(paths)
+        extra = args.scan_deny_list.read_text(encoding="utf-8").splitlines() if args.scan_deny_list else ()
+        hits, size = scan(paths, extra)
         if hits:
             for name, offset in hits:
                 print(f"{name}:{offset}")

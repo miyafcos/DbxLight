@@ -80,7 +80,7 @@ internal static class ResidentTests
                         }
                         catch (Exception e) { failure ??= e; Application.ExitThread(); }
                     }
-                });
+                }, displayNotice: TestNotifications.Record);
                 Application.Run(context);
             }
             catch (Exception e) { failure ??= e; }

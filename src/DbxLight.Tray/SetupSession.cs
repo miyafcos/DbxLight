@@ -30,7 +30,7 @@ public sealed class SetupSession : IDisposable
         Original = controller.Config.Load(); Draft = Original with { RclonePath = login.Executable, WriteAllowedRemotes = [] };
     }
 
-    public void CheckRequirements() => Checks = Doctor.Check(Draft);
+    public void CheckRequirements(bool readVersion = true) => Checks = Doctor.Check(Draft, readVersion);
     public bool Next()
     {
         if (Step == SetupStep.Requirements && Checks.Where(c => c.Name is "rclone" or "WinFsp").Count(c => c.Passed) == 2)

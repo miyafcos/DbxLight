@@ -15,7 +15,9 @@ internal static class DetachedProcess
 
     public static SuspendedChild CreateSuspended(ProcessStartInfo info)
     {
-        string command = string.Join(' ', new[] { info.FileName }.Concat(info.ArgumentList).Select(Quote));
+        // Launch only the absolute path found by the shared lookup; never let CreateProcess search the current directory.
+        string executable = ExecutableResolver.Find(info.FileName) ?? throw new NoChildCreatedException(2);
+        string command = string.Join(' ', new[] { executable }.Concat(info.ArgumentList).Select(Quote));
         string environment = string.Join('\0', info.Environment.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
             .Select(pair => pair.Key + "=" + pair.Value)) + "\0\0";
         IntPtr environmentPointer = Marshal.StringToHGlobalUni(environment);

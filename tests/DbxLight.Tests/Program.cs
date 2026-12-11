@@ -103,6 +103,26 @@ internal static class Program
             Console.WriteLine($"RESULT: {(focused.Failures == 0 ? "PASS" : "FAIL")} ({focused.Passed}/{focused.Count})");
             return focused.Failures == 0 && focused.Count > 0 ? 0 : 1;
         }
+        if (args is ["--rename-small-watch", var config, var state, var notices, var finish])
+            return RenameSmallTests.Record(config, state, notices, finish);
+        if (args is ["--small-baseline", var baseline])
+        {
+            var focused = new TestRunner(); SmallBaseline.Run(focused, baseline);
+            Console.WriteLine($"RESULT: {(focused.Failures == 0 ? "PASS" : "FAIL")} ({focused.Passed}/{focused.Count})");
+            return focused.Failures == 0 && focused.Count != 0 ? 0 : 1;
+        }
+        if (args is ["--rename-small"])
+        {
+            var focused = new TestRunner(); RenameSmallTests.Run(focused);
+            Console.WriteLine($"RESULT: {(focused.Failures == 0 ? "PASS" : "FAIL")} ({focused.Passed}/{focused.Count})");
+            return focused.Failures == 0 ? 0 : 1;
+        }
+        if (args is ["--ctx7"])
+        {
+            var focused = new TestRunner(); Ctx7ReviewTests.Run(focused);
+            Console.WriteLine($"RESULT: {(focused.Failures == 0 ? "PASS" : "FAIL")} ({focused.Passed}/{focused.Count})");
+            return focused.Failures == 0 && focused.Count > 0 ? 0 : 1;
+        }
         if (args.Length == 2 && args[0] == "--unit6q")
         {
             var focused = new TestRunner(); Unit6qTests.Run(focused, args[1]);
@@ -310,6 +330,7 @@ internal static class Program
         Unit6s7rTests.RunReview2(runner);
         Unit6s7rTests.RunReview3(runner);
         Unit6fTests.Run(runner);
+        Ctx7ReviewTests.Run(runner);
         if (args[0] == "--all" && runner.Failures == 0) EndToEnd.Run(runner);
         Console.WriteLine($"RESULT: {(runner.Failures == 0 ? "PASS" : "FAIL")} ({runner.Passed}/{runner.Count})");
         return runner.Failures == 0 ? 0 : 1;

@@ -1155,7 +1155,7 @@ public sealed partial class MountController
         File.Move(pending, path, overwrite: true);
     }
 
-    private static void LogEvent(DbxConfig config, string message, bool requireControlGate = true)
+    internal static void LogEvent(DbxConfig config, string message, bool requireControlGate = true)
     {
         int Append()
         {

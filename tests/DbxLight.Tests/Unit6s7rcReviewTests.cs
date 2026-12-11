@@ -80,18 +80,18 @@ internal static partial class Unit6s7rTests
             });
         }
         runner.Test("6s7rc R8: eligible D keeps the existing work root", () =>
-            TestRunner.Equal(@"D:\dbxl-test", TestWorkPaths.ResolveWorkRoot(null, true, repo, temp, _ => (DriveType.Fixed, "NTFS"))));
+            TestRunner.Equal(@"D:\DbxLight-checks", TestWorkPaths.ResolveWorkRoot(null, true, repo, temp, _ => (DriveType.Fixed, "NTFS"))));
         runner.Test("6s7rc R8: ineligible D falls back to an eligible repository", () =>
             TestRunner.Equal(Path.Combine(repo, "_test-work"), TestWorkPaths.ResolveWorkRoot(null, true, repo, temp,
                 root => root.StartsWith("D:", StringComparison.OrdinalIgnoreCase) ? (DriveType.Network, "FUSE-rclone") : (DriveType.Fixed, "NTFS"))));
         runner.Test("6s7rc R8: no D or repository uses the eligible temporary root", () =>
-            TestRunner.Equal(Path.Combine(temp, "dbxl-test"), TestWorkPaths.ResolveWorkRoot(null, false, null, temp, _ => (DriveType.Fixed, "NTFS"))));
+            TestRunner.Equal(Path.Combine(temp, "DbxLight-checks"), TestWorkPaths.ResolveWorkRoot(null, false, null, temp, _ => (DriveType.Fixed, "NTFS"))));
         runner.Test("6s7rc R8: ineligible D without a repository uses the eligible temporary root", () =>
-            TestRunner.Equal(Path.Combine(temp, "dbxl-test"), TestWorkPaths.ResolveWorkRoot(null, true, null, temp,
+            TestRunner.Equal(Path.Combine(temp, "DbxLight-checks"), TestWorkPaths.ResolveWorkRoot(null, true, null, temp,
                 root => root.StartsWith("D:", StringComparison.OrdinalIgnoreCase) ? (DriveType.Removable, "NTFS") : (DriveType.Fixed, "NTFS"))));
         runner.Test("6s7rc R8: ineligible repository is skipped and an ineligible temporary root stops", () =>
         {
-            TestRunner.Equal(@"D:\temporary\dbxl-test", TestWorkPaths.ResolveWorkRoot(null, false, repo, @"D:\temporary",
+            TestRunner.Equal(@"D:\temporary\DbxLight-checks", TestWorkPaths.ResolveWorkRoot(null, false, repo, @"D:\temporary",
                 root => root.StartsWith("C:", StringComparison.OrdinalIgnoreCase) ? (DriveType.Network, "NTFS") : (DriveType.Fixed, "NTFS")));
             TestRunner.Throws<IOException>(() => TestWorkPaths.ResolveWorkRoot(null, false, repo, temp, _ => (DriveType.Network, "NTFS")));
         });

@@ -41,7 +41,7 @@ internal static partial class Unit8Tests
                 raw.Add(mode.EndsWith("-shell", StringComparison.Ordinal) ? Path.Combine(root, "once") + "|" : "once");
             AppOptions options = AppOptions.Parse(raw.ToArray());
             using var instance = new SingleInstance(options.StatePath);
-            using var resident = new ResidentContext(options, instance, originalArguments: raw.ToArray());
+            using var resident = new ResidentContext(options, instance, originalArguments: raw.ToArray(), displayNotice: TestNotifications.Record);
             string[] actual = (string[])Private(resident, "relaunchArguments")!;
             string[] expected = ["--config", Path.Combine(root, "config.json"), "--state", Path.Combine(root, "state.json"), "--registry-root", options.RegistryRoot!];
             TestRunner.Equal(string.Join("|", expected), string.Join("|", actual));
@@ -188,7 +188,7 @@ internal static partial class Unit8Tests
             FormTests.Sta(() =>
             {
                 string root = Root(); var options = new AppOptions(Path.Combine(root, "config.json"), Path.Combine(root, "state.json"));
-                using var instance = new SingleInstance(options.StatePath); var resident = new ResidentContext(options, instance);
+                using var instance = new SingleInstance(options.StatePath); var resident = new ResidentContext(options, instance, displayNotice: TestNotifications.Record);
                 var stage = UpdatePackage.Stage(Package("0.1.1"), new UpdateStore(options.StatePath));
                 Put(resident, "pendingUpdate", stage); int launches = 0; resident.UpdateLaunchOverride = _ => ++launches;
                 resident.Dispose(); TestRunner.Assert(!resident.HasPendingUpdate); TestRunner.Equal(0, launches);

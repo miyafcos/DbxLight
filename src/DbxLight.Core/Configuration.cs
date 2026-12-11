@@ -33,7 +33,9 @@ public sealed record DbxConfig
         string full = Path.GetFullPath(cacheDir).TrimEnd(Path.DirectorySeparatorChar);
         return Path.Combine(Path.GetDirectoryName(full) ?? Path.GetPathRoot(full)!, Path.GetFileName(full) + "-rescue");
     }
+    [JsonConverter(typeof(LegacySizeJsonConverter))]
     public string CacheMaxSize { get; init; } = "5G";
+    [JsonConverter(typeof(LegacySizeJsonConverter))]
     public string CacheMinFreeSpace { get; init; } = "20G";
     public string DirCacheTime { get; init; } = "1h";
     public string PollInterval { get; init; } = "1m";
@@ -129,10 +131,24 @@ public sealed record DbxConfig
             throw new ArgumentException(name + " must be nonempty and contain no control characters.");
     }
 
-    private static void ValidateSize(string value, string name)
+    // rclone reads a bare number as KiB, so a unit is required. The unit is B, or K/M/G/T/P with an optional
+    // "i" or "iB" (5G, 5Gi, 5GiB): the forms rclone 1.74.3 parses. "5GB" is refused because rclone refuses it.
+    internal static void ValidateSize(string value, string name)
     {
-        if (value is null || !Regex.IsMatch(value, @"^\d+(?:\.\d+)?(?:[kKmMgGtTpP](?:i?[bB])?|[bB])?$", RegexOptions.CultureInvariant))
-            throw new ArgumentException(name + " must be a nonnegative size such as 5G or 64M.");
+        if (value is null || !Regex.IsMatch(value, @"^\d+(?:\.\d+)?(?:[kKmMgGtTpP](?:i[bB]?)?|[bB])$", RegexOptions.CultureInvariant))
+            throw new ArgumentException(name + " must be a nonnegative size with a unit suffix (B, K, M, G, T or P), such as 5G, 5GiB or 64M. rclone does not accept 5GB: use 5G.");
+    }
+
+    // Configs saved before the unit became required may hold a bare number (rclone: KiB) or "5GB" (which the old
+    // check let through but rclone refuses). Reading such JSON must not fail anywhere (config.json, the active config
+    // in state.json, a credential transaction): LegacySizeJsonConverter spells the bare number out as the KiB rclone
+    // already used and reads "GB" as "G". New input (ConfigStore.Set, the settings form) still has to carry a unit.
+    internal static string LegacySize(string value)
+    {
+        if (value is null) return value!;
+        if (Regex.IsMatch(value, @"^\d+(?:\.\d+)?$", RegexOptions.CultureInvariant)) return value + "K";
+        Match si = Regex.Match(value, @"^(\d+(?:\.\d+)?)([kKmMgGtTpP])[bB]$", RegexOptions.CultureInvariant);
+        return si.Success ? si.Groups[1].Value + si.Groups[2].Value : value;
     }
 
     public static double ParseDuration(string value)
@@ -147,6 +163,15 @@ public sealed record DbxConfig
         if (!double.IsFinite(result) || result > TimeSpan.MaxValue.TotalSeconds) throw new ArgumentException("Duration is too large.");
         return result;
     }
+}
+
+/// <summary>Reads a cache size written by an older version (bare number or "5GB") as the value rclone used. Writes as is.</summary>
+internal sealed class LegacySizeJsonConverter : JsonConverter<string>
+{
+    public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String ? DbxConfig.LegacySize(reader.GetString()!) : throw new JsonException("A size must be a string.");
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
 }
 
 public static class JsonFiles
@@ -217,6 +242,8 @@ public sealed class ConfigStore
             node["testOverrides"] = target;
         }
         if (!target.ContainsKey(leaf)) throw new ArgumentException("Unknown setting: " + key);
+        // Reading JSON migrates old size values, so new input is checked strictly here, before it is read back.
+        if (target == node && leaf is "cacheMaxSize" or "cacheMinFreeSpace") DbxConfig.ValidateSize(value, leaf);
         if (leaf is "hiddenPaths" or "excludePatterns" or "writeAllowedRemotes")
             target[leaf] = JsonNode.Parse(value)?.AsArray() ?? throw new ArgumentException("An array is required.");
         else if (leaf is "downloadWindowSeconds" or "downloadFileThreshold") target[leaf] = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);

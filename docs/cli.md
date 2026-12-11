@@ -292,7 +292,7 @@ not_found は ls / find --in / refresh / stat で、指定パスが今の一覧�
 | folders [パス] [--max N] [--offset N] | 表示しないフォルダも含む子フォルダ。既定1000件 | ok / result（folders / truncated / continuation） |
 | set <key> <value> | 検証して保存。配列は JSON 配列。稼働中は通常停止の守りを通す | ok / result.saved |
 | config show | 設定。rc の認証は出さない | ok / result（設定） |
-| doctor | rclone、WinFsp、割り当て先、キャッシュを確認 | ok / code / message / checks（name / passed / detail） |
+| doctor | rclone、rclone の版、WinFsp、割り当て先、キャッシュを確認。rclone が確認済みの版 (v1.74.3) でないときは warning を true にして知らせるだけで、不合格にはしない | ok / code / message / checks（name / passed / detail / warning） |
 | recovery clear --i-understand-pending-may-be-lost | 未送信が残る可能性を了承し、停止済みの回復の固定を明示解除 | ok / result.cleared |
 
 hidden / folders の上限値・続け方は ls と同じ。hide / unhide は設定を変えた結果の設定配列を返す。
@@ -413,11 +413,19 @@ ok=true と終了値0は、開始・状態照会の操作が成功した意味�
 
 start / restart の result.logCapture と status.logCapture は captured / recording / reason / directory / bytes / startedUtc を返す。記録の本文は返さない。captured は記録先を用意できた印で、本文の読取り成功やその後の全書込みの成功の証明ではない。recording はその記録を設定した mount の稼働中を示す。bytes は現在の mount.log の大きさ。記録を用意できないときも起動を続け、captured=false と「ログを記録できていません」を出す。
 
-置き場は logDir/rclone-<設定の識別>/mount.log。フォルダは作成時から本人だけの権限で、子に引き継がれる。mount.log も先に本人だけの権限で作り、既存先の権限を緩めない。再解析ポイント・公開された権限の先は使わない。rclone へ --log-file <上記のファイル> --log-level INFO --log-file-max-size 10M --log-file-max-backups 4 --log-file-max-age 30d を渡す。圧縮は使わない。回し替え・古い物の削除は rclone だけが行う。アプリは記録フォルダ内の物を削除・移動・書換えしない。DEBUG・-vv・dump の任意引数は渡せない。RCLONE_* 環境変数は子へ渡さない（アプリが決めるRC認証を除く）。
+置き場は logDir/rclone-<設定の識別>/mount.log。フォルダは作成時から本人だけの権限で、子に引き継がれる。mount.log も先に本人だけの権限で作り、既存先の権限を緩めない。再解析ポイント・公開された権限の先は使わない。rclone へ --log-file <上記のファイル> --log-level INFO --log-file-max-size 10M --log-file-max-backups 4 --log-file-max-age 30d を渡す。圧縮は使わない。回し替え・古い物の削除は rclone だけが行う。アプリは rclone のログファイルを削除・移動・書換えしない。DEBUG・-vv・dump の任意引数は渡せない。RCLONE_* 環境変数は子へ渡さない（アプリが決めるRC認証を除く）。
 
 状態窓は現在の mount.log と、足りなければ直前の回し替えの1本だけを短く読む。読み・書き・削除を許す共有で開き、すぐ閉じる。「ログを記録していません。」「ログはありますが読めません（失敗の有無を確認できません）。」「読めた範囲に失敗のログはありません。」を分ける。本文は表示せずアプリの定型文へ分類する。古い版が起動ごとに作った記録・補助JSONは読まずそのまま残す。記録用の常駐の子は無く、常駐から起動する子は rclone mount だけ。
 
 起動失敗は failureClass と logDirectory を返す。状態窓も同じ分類を使う。
+
+## フォルダ改名時のコピー
+
+常駐中にフォルダの名前を変えたり移動したりすると、rclone の INFO 記録をもとに、旧名・新名の下の手元の本体を `rescueDir` にコピーする。上げ待ち・転送中・上げ終えたばかりの本体に加え、判断がつかない本体も保管する。rclone は通常どおり送信を続ける。
+
+トレイから改名ごとに1回知らせる。新しい名前にファイルがそろっているか確認し、欠けていれば手元の写しを確認してから戻す。`dbxl rescue list --all --json` で保存先、`renameCopy.oldPath` と `newPath`、写しの `sha256`、失敗の `failure` を見られる。`completeData=false` は書き込み途中や確認できない写しで、処理中にアプリが終了した場合は途中の記録が残る。内容を確認したあとは `dbxl rescue acknowledge <id>` で確認済みにできる。写しと記録を残す。
+
+コピーは常駐のバックグラウンドで進む。停止・再起動・Windows の終了、`status` と `wait --all` は従来の手順で進む。ログ記録が使えない場合や、キャッシュ本体が先に消えた場合は手元の写しを取れないことがある。
 
 ## 長い起動の準備
 

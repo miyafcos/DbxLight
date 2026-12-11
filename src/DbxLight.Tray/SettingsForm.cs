@@ -64,7 +64,7 @@ public sealed class SettingsForm : DbxForm
         };
         (string Title, Control Input)[] rows =
         [
-            ("接続先 (remote)", remote), ("ローカルに残す時間", retention), ("キャッシュの上限 (例: 5G)", cacheLimit),
+            ("接続先 (remote)", remote), ("ローカルに残す時間", retention), ("キャッシュの上限 (単位が必要。例: 5G)", cacheLimit),
             ("キャッシュの保存先", cacheDir), ("マウント先", drive), ("コピーするパスの頭", copyPathPrefix), ("自動起動", autoStart),
             ("更新", updateCheck), ("バージョン", Ui.Label("バージョン " + UpdateVersion.Current))
         ];

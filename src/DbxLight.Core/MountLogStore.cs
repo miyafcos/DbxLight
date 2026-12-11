@@ -6,7 +6,11 @@ using System.Text.RegularExpressions;
 namespace DbxLight.Core;
 
 public sealed record MountLogInfo(bool Captured = false, bool Recording = false, string Reason = "\u30ed\u30b0\u3092\u8a18\u9332\u3057\u3066\u3044\u307e\u305b\u3093\u3002",
-    string? Directory = null, long Bytes = 0, DateTimeOffset? StartedUtc = null);
+    string? Directory = null, long Bytes = 0, DateTimeOffset? StartedUtc = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialFileId { get; init; }
+}
 
 /// <summary>rclone owns log writing and rotation. The application only prepares and reads.</summary>
 internal static class MountLogStore
@@ -44,8 +48,9 @@ internal static class MountLogStore
                     4096, FileOptions.None, PrivateStateFiles.FileSecurity());
             }
             // Check writability without truncating or adding to an existing log.
-            using (new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { }
-            return new(true, true, "INFO \u306e\u30ed\u30b0\u3092\u8a18\u9332\u3057\u3066\u3044\u307e\u3059\u3002", folder, new FileInfo(path).Length, DateTimeOffset.UtcNow);
+            using var log = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            return new(true, true, "INFO \u306e\u30ed\u30b0\u3092\u8a18\u9332\u3057\u3066\u3044\u307e\u3059\u3002", folder, log.Length, DateTimeOffset.UtcNow)
+            { InitialFileId = RenameRescueWatch.FileId(log) };
         }
         catch
         {
@@ -84,6 +89,7 @@ internal static class MountLogStore
     }
     // Only rclone's timestamped rotation names, never previous application session logs.
     private static readonly Regex Rotated = new(@"^mount-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}\.log$", RegexOptions.CultureInvariant);
-    internal static string? PreviousFile(string folder) => new DirectoryInfo(folder).EnumerateFiles("mount-*.log")
-        .Where(f => Rotated.IsMatch(f.Name)).OrderByDescending(f => f.Name, StringComparer.Ordinal).Select(f => f.FullName).FirstOrDefault();
+    internal static IEnumerable<string> RotatedFiles(string folder) => new DirectoryInfo(folder).EnumerateFiles("mount-*.log")
+        .Where(f => Rotated.IsMatch(f.Name)).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.FullName);
+    internal static string? PreviousFile(string folder) => RotatedFiles(folder).LastOrDefault();
 }

@@ -67,7 +67,7 @@ internal static partial class Unit6iTests
                         catch (Exception e) { failure ??= e; c.ExitThread(); }
                     }
                 }
-                using var context = new ResidentContext(options, instance, autoStart ? Execute : null);
+                using var context = new ResidentContext(options, instance, autoStart ? Execute : null, displayNotice: TestNotifications.Record);
                 context.Controller.StartupCheckpoint = (stage, state) => { if (stage == "mount-ready") owned.Add(state); };
                 configure?.Invoke(context, () => Execute(context));
                 using var guard = new System.Windows.Forms.Timer { Interval = 60000 };

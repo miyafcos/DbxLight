@@ -255,7 +255,8 @@ internal sealed class LoginFixture : IDisposable
                 using var doc = JsonDocument.Parse(s);
                 return new Call(doc.RootElement.GetProperty("pid").GetInt32(), doc.RootElement.GetProperty("args").EnumerateArray().Select(x => x.GetString()!).ToArray(),
                     doc.RootElement.GetProperty("startedUtc").GetDateTime().ToUniversalTime());
-            }).ToArray();
+            // Doctor's read-only `rclone version` probe runs inside CheckRequirements; it is neither a login nor a config call.
+            }).Where(c => !c.Args.SequenceEqual(["version"])).ToArray();
         }
         catch (IOException) { return []; }
     }

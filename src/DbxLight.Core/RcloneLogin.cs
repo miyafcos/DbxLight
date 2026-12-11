@@ -37,10 +37,14 @@ public sealed class RcloneLogin
         if (dedicated) args.AddRange(["--config", ConfigPath]);
         var result = await RunAsync(args, capture: true, cancellation);
         if (result.Outcome != LoginOutcome.Succeeded) throw new IOException("接続先の一覧を取得できませんでした。rclone を確認して、もう一度お試しください。");
-        return result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(s => Regex.IsMatch(s, @"^[\p{L}\p{N}_ .-]+:$", RegexOptions.CultureInvariant))
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return ParseRemotes(result.Output);
     }
+
+    // rclone remote names may hold letters, numbers, "_", "-", ".", "+", "@" and spaces.
+    internal static IReadOnlyList<string> ParseRemotes(string output) =>
+        output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(s => Regex.IsMatch(s, @"^[\p{L}\p{N}_ .+@-]+:$", RegexOptions.CultureInvariant))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
     internal RcloneLogin AtPath(string path) => new(executable, path, timeout) { FileCreated = FileCreated };
 

@@ -39,11 +39,11 @@ internal static partial class Unit6s7rTests
                 TestRunner.Equal(configured, TestWorkPaths.ResolveWorkRoot(configured, false, null, temporary, _ => (DriveType.Fixed, "NTFS")));
             });
             runner.Test("6s7rb Q9: drive D keeps the existing root", () =>
-                TestRunner.Equal(@"D:\dbxl-test", TestWorkPaths.ResolveWorkRoot(null, true, null, temporary, _ => (DriveType.Fixed, "NTFS"))));
+                TestRunner.Equal(@"D:\DbxLight-checks", TestWorkPaths.ResolveWorkRoot(null, true, null, temporary, _ => (DriveType.Fixed, "NTFS"))));
             runner.Test("6s7rb Q9: repository without drive D uses _test-work", () =>
                 TestRunner.Equal(Path.Combine(repository, "_test-work"), TestWorkPaths.ResolveWorkRoot(" ", false, repository, temporary, _ => (DriveType.Fixed, "NTFS"))));
             runner.Test("6s7rb Q9: published app without drive D uses the temporary root", () =>
-                TestRunner.Equal(Path.Combine(temporary, "dbxl-test"), TestWorkPaths.ResolveWorkRoot(null, false, null, temporary, _ => (DriveType.Fixed, "NTFS"))));
+                TestRunner.Equal(Path.Combine(temporary, "DbxLight-checks"), TestWorkPaths.ResolveWorkRoot(null, false, null, temporary, _ => (DriveType.Fixed, "NTFS"))));
         }
         if (issue is null or "Q11")
             runner.Test("6s7rb Q11: null executable skips the registration advisory and settings stay open", Review2NullExecutable);

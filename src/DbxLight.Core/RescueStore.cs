@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace DbxLight.Core;
 
+public sealed record RenameRescueInfo(string OldPath, string NewPath, string? Sha256 = null, string? Failure = null);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
 public sealed record RescueRecord
 {
@@ -35,8 +37,12 @@ public sealed record RescueRecord
     public DbxConfig Origin { get; init; } = new();
     public bool NotificationShown { get; init; }
     public bool Acknowledged { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RenameRescueInfo? RenameCopy { get; init; }
     public string NextAction => RecordStatus == "unknown" ? "記録の場所と退避したファイル本体を確認してください。" :
         IsForeign ? "元の設定で退避先を確認してください。" :
+        RenameCopy is { } copy ? copy.Failure ?? (!MoveCompleted ? "コピーは途中です。残った内容を確認してください。" :
+            (CompleteData ? "" : "書き込み途中の可能性があります。") + $"新しい場所「{copy.NewPath}」を確認し、必要な内容を手元の写しから戻してください。") :
         !CompleteData ? "保存先のファイル本体と管理情報から内容を確認・復元し、ドライブの元の場所へ自分で戻してください。" :
         Conflict ? "保存先とドライブの元の場所を開いて見比べ、必要な内容を自分で戻してください。" :
         "保存先からドライブの元の場所へ自分で戻してください。";
@@ -51,6 +57,8 @@ internal sealed record AcknowledgedRescues(string[] Paths, Dictionary<string, st
 internal static class RescueStore
 {
     internal static Action<string>? RecordReadCheckpoint { get; set; }
+    internal static string RecordsFolder(DbxConfig config, bool copies = false) => copies
+        ? Path.Combine(config.RescueDir, ".dbxl-records", "rename-copies") : Path.Combine(config.RescueDir, ".dbxl-records");
     private static string AcknowledgedPath(DbxConfig config) => Path.Combine(config.RescueDir, ".dbxl-records", "acknowledged.index");
     private static HashSet<string> Acknowledged(DbxConfig config)
     {
@@ -95,7 +103,7 @@ internal static class RescueStore
         return own;
     }
 
-    internal static IReadOnlyList<RescueRecord> List(DbxConfig config, IEnumerable<string>? remembered = null, bool includeAcknowledged = true)
+    internal static IReadOnlyList<RescueRecord> List(DbxConfig config, IEnumerable<string>? remembered = null, bool includeAcknowledged = true, bool includeCopies = false)
     {
         var paths = new HashSet<string>(remembered ?? [], StringComparer.OrdinalIgnoreCase);
         string records = Path.Combine(config.RescueDir, ".dbxl-records");
@@ -117,6 +125,17 @@ internal static class RescueStore
         {
             return [Unknown(records)];
         }
+        if (includeCopies)
+        {
+            string copies = RecordsFolder(config, copies: true);
+            try
+            {
+                RescuePaths.Ancestors(copies);
+                foreach (string path in Directory.EnumerateFiles(copies, "*.json")) paths.Add(path);
+            }
+            catch (DirectoryNotFoundException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { paths.Add(copies); }
+        }
         if (!includeAcknowledged) paths.ExceptWith(Acknowledged(config));
         return paths.Select(p => Read(p, config)).Where(r => includeAcknowledged || !r.Acknowledged).OrderByDescending(r => r.RescuedUtc).ToArray();
     }
@@ -127,7 +146,8 @@ internal static class RescueStore
         try
         {
             string actual = RescuePaths.Full(path);
-            if (!RescuePaths.Same(Path.GetDirectoryName(actual)!, Path.Combine(config.RescueDir, ".dbxl-records")))
+            string folder = Path.GetDirectoryName(actual)!;
+            if (!RescuePaths.Same(folder, RecordsFolder(config)) && !RescuePaths.Same(folder, RecordsFolder(config, copies: true)))
                 throw new IOException(RescuePaths.Unknown);
             RescuePaths.Ancestors(actual);
             RecordReadCheckpoint?.Invoke(actual);
@@ -181,28 +201,35 @@ internal static class RescueStore
 
     internal static RescueRecord Rescue(DbxConfig config, CacheEntry entry, string? cloudPath, string reason, bool conflict = false)
     {
+        var record = Plan(config, entry, cloudPath, reason, conflict);
+        Save(record); // Plan is durable before either move; restart resumes an interrupted pair.
+        return FinishMove(record);
+    }
+
+    internal static RescueRecord Plan(DbxConfig config, CacheEntry entry, string? cloudPath, string reason,
+        bool conflict = false, RenameRescueInfo? copy = null)
+    {
         string id = Guid.NewGuid().ToString("N");
         string relative = SafeRelative(cloudPath is null ? "unmapped/" + entry.Relative.Replace('\\', '/') : RecoveryCacheNames.EncodeForDisk(cloudPath));
         string folder = Path.Combine(config.RescueDir, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff") + "-" + id[..6]);
-        string records = Path.Combine(config.RescueDir, ".dbxl-records");
+        string records = RecordsFolder(config, copy is not null);
         PrivateStateFiles.EnsureParent(Path.Combine(config.RescueDir, "private-directory-check"));
         var record = new RescueRecord
         {
             Id = id, RecordPath = Path.Combine(records, id + ".json"), OriginalPath = entry.DataPath,
             OriginalMetadataPath = entry.MetadataPath, CacheRelativePath = entry.Relative, CloudPath = cloudPath,
             DestinationPath = Path.Combine(folder, relative.Replace('/', '\\')), MetadataDestinationPath = Path.Combine(records, id + ".metadata"),
-            Reason = reason, RescuedUtc = DateTimeOffset.UtcNow, Size = entry.HasData ? new FileInfo(entry.DataPath).Length : 0,
+            Reason = reason, RescuedUtc = DateTimeOffset.UtcNow, Size = copy is null && entry.HasData ? new FileInfo(entry.DataPath).Length : 0,
             ModifiedUtc = entry.ModTime, HadData = entry.HasData, HadMetadata = entry.HasMetadata,
-            CompleteData = entry.CompleteData, Conflict = conflict, Origin = config, OwnerId = Owner(config)
+            CompleteData = entry.CompleteData, Conflict = conflict, Origin = config, OwnerId = Owner(config), RenameCopy = copy
         };
-        record = record with { ReadPath = record.RecordPath, TrustedConfig = config };
-        Save(record); // Plan is durable before either move; restart resumes an interrupted pair.
-        return FinishMove(record);
+        return record with { ReadPath = record.RecordPath, TrustedConfig = config };
     }
 
     internal static RescueRecord FinishMove(RescueRecord record)
     {
         RequireVerified(record);
+        if (record.RenameCopy is not null) throw new InvalidOperationException("A rename rescue is copy-only.");
         void Move(bool present, string source, string target)
         {
             if (!present) return;
@@ -232,7 +259,7 @@ internal static class RescueStore
     internal static RescueRecord ReconcileMoved(RescueRecord record)
     {
         RequireVerified(record);
-        if (record.MoveCompleted || File.Exists(record.OriginalPath) || File.Exists(record.OriginalMetadataPath)) return record;
+        if (record.RenameCopy is not null || record.MoveCompleted || File.Exists(record.OriginalPath) || File.Exists(record.OriginalMetadataPath)) return record;
         if (record.HadData && !File.Exists(record.DestinationPath) || record.HadMetadata && !File.Exists(record.MetadataDestinationPath)) return record;
         var completed = record with { MoveCompleted = true };
         Save(completed);
@@ -256,7 +283,7 @@ internal static class RescueStore
         RequireVerified(record);
         if (record.MoveCompleted) CompletionSaveCheckpoint?.Invoke();
         PrivateJsonFile.Write(record.ReadPath!, record);
-        if (record.Acknowledged)
+        if (record.Acknowledged && record.RenameCopy is null)
         {
             var paths = Acknowledged(record.TrustedConfig!); paths.Add(record.ReadPath!);
             PrivateJsonFile.Write(AcknowledgedPath(record.TrustedConfig!), new AcknowledgedRescues(paths.ToArray(), paths.ToDictionary(path => path, path => new FileInfo(path).Length + "|" + File.GetLastWriteTimeUtc(path).Ticks, StringComparer.OrdinalIgnoreCase)));

@@ -29,7 +29,7 @@ internal static partial class Unit6s7rTests
             string repository = UnitTests.RepositoryRoot(); string configured = Path.Combine(repository, "_test-work", "custom");
             TestRunner.Equal(configured, TestPaths.ResolveWorkRoot(configured, true, repository, _ => (DriveType.Fixed, "NTFS")));
             TestRunner.Equal(configured, TestPaths.ResolveWorkRoot(configured, false, repository, _ => (DriveType.Fixed, "NTFS")));
-            TestRunner.Equal(@"D:\dbxl-test", TestPaths.ResolveWorkRoot(null, true, repository, _ => (DriveType.Fixed, "NTFS")));
+            TestRunner.Equal(@"D:\DbxLight-checks", TestPaths.ResolveWorkRoot(null, true, repository, _ => (DriveType.Fixed, "NTFS")));
             TestRunner.Equal(Path.Combine(repository, "_test-work"), TestPaths.ResolveWorkRoot(null, false, repository, _ => (DriveType.Fixed, "NTFS")));
             Console.WriteLine("TestPaths.WorkRoot=" + TestPaths.WorkRoot);
         });

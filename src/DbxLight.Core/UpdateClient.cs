@@ -105,6 +105,8 @@ public sealed class UpdateClient : IDisposable
             !UpdatePackage.IsHash(digest[7..]) || !UpdatePackage.Hash(data).Equals(digest[7..], StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Release asset digest does not match.");
     }
+    // Pin the REST API version so a future default change cannot alter the fields this client reads.
+    internal const string ApiVersion = "2022-11-28";
     private async Task<HttpResponseMessage> SendAsync(Uri uri, string? etag, CancellationToken token, bool asset = false)
     {
         if (asset) source.RequireAsset(uri);
@@ -114,6 +116,7 @@ public sealed class UpdateClient : IDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(asset ? "application/octet-stream" : "application/vnd.github+json"));
             request.Headers.UserAgent.ParseAdd("DbxLight/" + current);
+            if (!asset) request.Headers.Add("X-GitHub-Api-Version", ApiVersion);
             if (etag is not null) request.Headers.IfNoneMatch.ParseAdd(etag);
             var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)

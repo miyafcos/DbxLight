@@ -18,7 +18,7 @@ internal static partial class Unit6hTests
             {
                 var options = new AppOptions(f.Store.PathName, f.State.PathName, RegistryRoot: RegistrationService.TestHive + "\\U6h-" + Guid.NewGuid().ToString("N"));
                 using var instance = new SingleInstance(options.StatePath);
-                using var context = new ResidentContext(options, instance);
+                using var context = new ResidentContext(options, instance, displayNotice: TestNotifications.Record);
                 var dispatcher = FormTests.Field<ResidentWindow>(context, "dispatcher");
                 var poll = FormTests.Field<System.Windows.Forms.Timer>(context, "poll");
                 context.StartupAwaitCheckpoint = stage =>

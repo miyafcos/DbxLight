@@ -8,6 +8,7 @@ internal sealed partial class ResidentContext : ApplicationContext
     private readonly AppOptions options;
     private readonly ResidentWindow dispatcher = new() { Text = "DbxLight resident" };
     private readonly NotifyIcon tray;
+    private readonly Action<string, string, ToolTipIcon> displayNotice;
     private readonly Dictionary<TrayState, Icon> icons = Enum.GetValues<TrayState>().ToDictionary(s => s, TrayIconFactory.Create);
     private readonly System.Windows.Forms.Timer poll = new();
     private readonly Stopwatch pollClock = Stopwatch.StartNew();
@@ -54,7 +55,8 @@ internal sealed partial class ResidentContext : ApplicationContext
     public TraySnapshot Snapshot { get; private set; } = new(new(), [], [], false, null);
     public QueueAge? Oldest => ages.Oldest(DateTimeOffset.UtcNow);
 
-    public ResidentContext(AppOptions options, SingleInstance instance, Func<ResidentContext, Task>? started = null, string[]? originalArguments = null)
+    public ResidentContext(AppOptions options, SingleInstance instance, Func<ResidentContext, Task>? started = null,
+        string[]? originalArguments = null, Action<string, string, ToolTipIcon>? displayNotice = null)
     {
         this.options = options; this.started = started;
         relaunchArguments = RegistrationService.StartupArguments(options);
@@ -78,8 +80,13 @@ internal sealed partial class ResidentContext : ApplicationContext
         menu.Items.Add(pause);
         exit = new ToolStripMenuItem("終了", null, async (_, _) => await (MenuStopTask = RequestStopAsync(true)));
         menu.Items.Add(exit);
-        tray = new NotifyIcon { Icon = icons[TrayState.Preparing], Text = "DbxLight 準備中", ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = icons[TrayState.Preparing], Text = "DbxLight 準備中", ContextMenuStrip = menu, Visible = displayNotice is null };
+        this.displayNotice = displayNotice ?? ((title, message, icon) => tray.ShowBalloonTip(8000, title, message, icon));
         tray.DoubleClick += (_, _) => ShowStatus();
+        _ = RenameRescueWatch.RunAsync(options.ConfigPath, options.StatePath, notice => Post(() =>
+        {
+            if (!disposed) this.displayNotice(notice.Title, notice.Message, ToolTipIcon.Warning);
+        }), cancellation.Token);
         poll.Tick += async (_, _) => await RefreshAsync(
             downloadsOnly: DownloadPresentation.HasDownloads(Snapshot) && pollClock.Elapsed < fullRefreshDue);
         poll.Interval = 1000; poll.Start();
@@ -182,6 +189,10 @@ internal sealed partial class ResidentContext : ApplicationContext
             CheckCurrentStartup();
             var failed = checks.Where(c => !c.Passed && !(ownMount && c.Name == "mountPoint")).ToArray();
             if (failed.Length > 0) throw new IOException("起動に必要な準備を確認してください。\n" + string.Join("\n", failed.Select(c => c.Detail)));
+            // An rclone other than the verified one only warns; the mount still starts.
+            if (checks.Any(c => c.Warning))
+                Notify("rclone の版が確認済みの版と違います", "確認済みの版は " + Doctor.ExpectedRcloneVersion + " です。起動は続けますが、動きが違う場合は設定の案内の命令で版を合わせてください。",
+                    ToolTipIcon.Warning, Doctor.RcloneVersionCheckName);
             var mounted = new TaskCompletionSource<StartResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             CancellationToken watchToken = source.Token;
             var ownership = new SupervisionOwnership();
@@ -439,7 +450,7 @@ internal sealed partial class ResidentContext : ApplicationContext
     public bool Notify(string title, string text, ToolTipIcon icon, string? notificationKey = null)
     {
         if (disposed || !throttle.Allow(notificationKey ?? title + "\n" + text, DateTimeOffset.UtcNow)) return false;
-        tray.ShowBalloonTip(8000, title, text, icon);
+        displayNotice(title, text, icon);
         return true;
     }
     private SessionEndDecision QuerySessionEnd()

@@ -40,7 +40,7 @@ internal static class RescuePaths
     {
         if (r.Origin is null || string.IsNullOrEmpty(r.CacheRelativePath) || r.Size < 0 ||
             !r.HadData && !r.HadMetadata || r.CompleteData && !r.HadData) throw new IOException(Unknown);
-        string records = Path.Combine(Full(config.RescueDir), ".dbxl-records");
+        string records = RescueStore.RecordsFolder(config, r.RenameCopy is not null);
         if (!Guid.TryParseExact(r.Id, "N", out _) || !Same(actual, Path.Combine(records, r.Id + ".json")) ||
             !Same(r.RecordPath, actual) || !Same(r.Origin.RescueDir, config.RescueDir) ||
             !RecoveryDestination.Matches(r.Origin, config)) throw new IOException(Unknown);
@@ -60,6 +60,18 @@ internal static class RescuePaths
         foreach (string path in new[] { actual, r.DestinationPath, r.MetadataDestinationPath })
             Ancestors(path);
         if (!checkPresence) return; // Foreign ownership is counted without opening its cache or body.
+        if (r.RenameCopy is { } copy)
+        {
+            if (r.HadMetadata || r.CloudPath is not null) throw new IOException(Unknown);
+            if (File.Exists(r.DestinationPath))
+            {
+                PrivateStateFiles.ValidateExisting(r.DestinationPath);
+                if (copy.Sha256 is not null && new FileInfo(r.DestinationPath).Length != r.Size)
+                    throw new RescuePresenceException("コピーの長さが記録と一致しません。");
+            }
+            else if (copy.Sha256 is not null) throw new RescuePresenceException("コピーが保存先にありません。");
+            return;
+        }
         Ancestors(r.OriginalPath); Ancestors(r.OriginalMetadataPath);
         void Present(bool had, string source, string destination)
         {

@@ -72,7 +72,7 @@ DbxLight は rclone と WinFsp を同梱しません。不足しているツー�
    展開すると、次の 2 つの実行ファイルが同じフォルダにできます。
 
    - 常駐アプリ: `DbxLight.exe`
-   - CLI コマンド: `dbxl.exe` (下の「AI ツール (Claude Code など) から使う」で使用します)
+   - CLI コマンド: `dbxl.exe` (下の「AI ツールから使う」で使用します)
 
    展開するときの注意は次のとおりです。
 
@@ -218,7 +218,7 @@ dbxl share invite "X:\サンプル資料" --to reader@example.test --access view
 - オフラインでの利用
 - Windows 以外の OS (macOS、Linux)
 
-## AI ツール (Claude Code など) から使う
+## AI ツールから使う
 
 コマンド `dbxl` に、AI ツールが安全に操作するための機能が用意されています。
 
@@ -247,9 +247,11 @@ dbxl share invite "X:\サンプル資料" --to reader@example.test --access view
 - **`status` の判定**: 終了値だけで判断せず、JSON の `ok`・`running`・`ready`・`recoveryRequired`・`processUncertain`・`statusError` を読みます。null は「分からない」という意味であり、0 や「問題なし」ではありません。
 - **終了値 3 と `busy` の扱い**: 終了値 3 は「まだ」(完了していない・確認できていない) を示します。`code` が `busy` (別の DbxLight の操作の完了待ち) の場合は、何も確認できていません (その直前に見えていた失敗やアップロード待ちも結果には入りません)。数秒おいて同じコマンドを呼び直します。なお、`status --json` の `busy` は終了値 0 を返し、`ok=false`・`code=busy`・`message` (説明文) が入り、状態の項目 (`running` など) はすべて null になります。
 - **`recovery_required` の扱い**: `recovery_required` であっても、`running=true` かつ `processUncertain=false` のあいだは前回の停止からの未アップロードファイルを確認している最中であり、確認が終わると自動で解除されます (アップロードされずに退避されるファイルもあります。長く続くときは人に知らせます)。
+- **フォルダの改名・移動とアップロードが重なった場合**　常駐中の DbxLight 0.3.4 は、旧名・新名の下の手元のキャッシュを退避先にコピーし、改名ごとに一度知らせます。ドライブの新しい名前にファイルがそろっているか確認してください。欠けていれば写しの内容を確かめてから戻してください。
+- **写しと確認**　`dbxl rescue list --all --json` には旧名と新名、コピーの保存先と SHA-256、写せなかった理由が出ます。`completeData=false` の写しは書き込み途中かもしれません。内容を確認したら `dbxl rescue acknowledge <id>` で確認済みにできます。コピーはバックグラウンドで進み、`wait --all` は通常どおりアップロードの状態を確認します。
 - **人の指示が必要な操作**: 停止・再接続・設定変更・強制操作・回復状態の解除・バージョンの更新 (`dbxl update apply`)・招待の送信 (`dbxl share invite --execute`) は、AI ツールが人の指示なしに行わない決まりです (ガイドとテンプレートにも記載しています)。
 - **指示ファイルへの貼り付け**: `dbxl agent-guide` の出力を AI ツールの指示ファイル (`CLAUDE.md` や `AGENTS.md`) に貼ると、「フォルダを丸ごと読まない」「保存のあとは `wait` の終了値 0 を確かめる」といった使い方が伝わります。
-- **テンプレートと詳細仕様**: Claude Code の skill のテンプレートが `integrations/claude-code/SKILL.md` に、`AGENTS.md` 向けの文面が `integrations/AGENTS.snippet.md` にあります。全コマンドと終了値の詳細は [docs/cli.md](docs/cli.md) にあります。
+- **テンプレートと詳細仕様**: コマンドの連携テンプレートが `integrations/claude-code/SKILL.md` に、`AGENTS.md` 向けの文面が `integrations/AGENTS.snippet.md` にあります。全コマンドと終了値の詳細は [docs/cli.md](docs/cli.md) にあります。
 
 ## 設定
 
@@ -261,8 +263,8 @@ dbxl share invite "X:\サンプル資料" --to reader@example.test --access view
 | `mountPoint` | `T:` | マウントするドライブ文字 |
 | `retention` | `1h` | ダウンロードしたファイルをローカルに残す時間 (`30m` / `1h` / `3h` / `1d` / `1w`) |
 | `cacheDir` | `%LOCALAPPDATA%\DbxLight\cache` | ダウンロードしたファイルを置く場所 (キャッシュの保存先) |
-| `cacheMaxSize` | `5G` | ローカルに置くキャッシュ量の上限 |
-| `cacheMinFreeSpace` | `20G` | ディスクの空き容量がこれを下回ると、古いキャッシュから削除する |
+| `cacheMaxSize` | `5G` | 5G。数のあとに単位（B、または K / M / G / T / P。5Gi・5GiB も可。5GB は rclone が受け付けないので不可）が必要。単位の要らなかった旧版で保存した設定は読み替える（単位なしの 5000 は rclone と同じく 5000K、5GB は 5G） |
+| `cacheMinFreeSpace` | `20G` | 20G。単位と旧版の設定の読み替えは cacheMaxSize と同じ |
 | `hiddenPaths` | なし | 表示しないフォルダ |
 | `excludePatterns` | なし | 一覧から除外する名前のパターン |
 | `writeAllowedRemotes` | なし | 書き込みを許可する接続先。`remote` と完全に一致したときだけ読み取り専用が解除される |
@@ -270,7 +272,7 @@ dbxl share invite "X:\サンプル資料" --to reader@example.test --access view
 | `dirCacheTime` | `1h` | フォルダ一覧をローカルで保持する時間 |
 | `rescueDir` | 環境変数 `DBXL_RESCUE_DIR`。それも無ければ、キャッシュ保存先の隣 (`<キャッシュの保存先>-rescue`) | アップロードできなかったファイルを退避して残す場所 |
 | `logDir` | `%LOCALAPPDATA%\DbxLight\logs` | rclone のログを置く場所。設定ごとのフォルダに `mount.log` を作り、10MB ごとにローテーションして 5 本・30 日分まで残す (本人だけが読める権限) |
-| `rclonePath` | winget でインストールした v1.74.3 の場所。無ければ PATH の `rclone.exe` | 使用する rclone の実行ファイルパス |
+| `rclonePath` | WinGet の v1.74.3 | 指定済み WinGet の v1.74.3 の実体。見つからなければ rclone.exe。名前だけのときは PATH の絶対パスの場所だけを探し、作業フォルダと dbxl.exe の隣は探さない。拡張子を省くと .exe を補う。フォルダを含む指定には絶対パスが必要 |
 | `rcloneConfigPath` | なし (rclone の既定の設定ファイル) | rclone の設定ファイルの場所。ブラウザでログインすると、アプリ専用の設定ファイルの場所が入る。既存の rclone リモートを使うときは、なしのまま |
 | `networkMode` | `true` | ネットワークドライブとしてマウントする |
 | `rcPort` | `5601` | rclone を操作するためのポート (この PC 内の `127.0.0.1` だけで開く) |
@@ -283,9 +285,10 @@ dbxl share invite "X:\サンプル資料" --to reader@example.test --access view
 
 ```powershell
 dotnet build DbxLight.sln -c Release
-dotnet run --project tests/DbxLight.Tests -c Release --no-build -- --all
+dotnet run --project tests/DbxLight.Tests -c Release --no-build -- --ctx7
 ```
 
+- 通知の試験は題名・本文・回数を記録する受け口を試験コードから渡します。ウィンドウを扱う組は操作中のデスクトップから分離して実行します。
 - C# / .NET 8 (WinForms) 製で、外部パッケージは使っていません。ビルドには [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) が必要です。
 - ビルドすると、常駐アプリが `src/DbxLight.Tray/bin/Release/net8.0-windows/DbxLight.exe` に、CLI コマンドが `src/DbxLight.Cli/bin/Release/net8.0-windows/dbxl.exe` にできます。ソースからビルドした実行ファイルでは、アプリからの更新 (入れ替え) は行いません。
 - テストは、ローカルのフォルダを接続先にして rclone を実際に動かします (Dropbox には接続しません)。rclone と WinFsp が必要で、空いているドライブ文字をいくつか使います (U: V: W: など)。

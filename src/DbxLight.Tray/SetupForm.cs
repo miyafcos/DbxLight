@@ -13,7 +13,7 @@ public sealed class SetupForm : DbxForm
     private readonly Button back, next, cancelLogin;
     private CancellationTokenSource operations = new();
     private ComboBox? drive, retention;
-    private bool busy, closing, resourcesDisposed;
+    private bool busy, closing, resourcesDisposed, checking;
     public SetupSession Session => session;
 
     public SetupForm(SetupSession session)
@@ -48,7 +48,28 @@ public sealed class SetupForm : DbxForm
         {
             if (busy && !closing) { e.Cancel = true; closing = true; operations.Cancel(); session.CancelLogin(); }
         };
-        session.CheckRequirements(); Render();
+        // `rclone version` can take up to 5 s, so the form opens with the quick check (Next works at once) and
+        // reads the version off the UI thread once it is shown.
+        if (session.Checks.Count == 0)
+        {
+            session.CheckRequirements(readVersion: false);
+            Shown += async (_, _) => await CheckRequirementsAsync();
+        }
+        Render();
+    }
+
+    private async Task CheckRequirementsAsync()
+    {
+        if (checking || IsDisposed) return;
+        checking = true;
+        if (session.Step == SetupStep.Requirements && !busy) Render();
+        string? failure = null;
+        try { await Task.Run(() => session.CheckRequirements()); }
+        catch (Exception e) { failure = Ui.Failure(e); }
+        finally { checking = false; }
+        if (IsDisposed) return;
+        if (failure is not null) message.Text = failure;
+        if (session.Step == SetupStep.Requirements && !busy) Render();
     }
 
     internal void Render()
@@ -95,12 +116,18 @@ public sealed class SetupForm : DbxForm
             body.Controls.Add(Ui.Label(name + (found ? "：見つかりました" : "：見つかりません")));
             if (!found)
             {
-                string command = name == "rclone" ? "winget install --id Rclone.Rclone -e" : "winget install --id WinFsp.WinFsp -e";
+                string command = name == "rclone" ? Doctor.RcloneInstallCommand : "winget install --id WinFsp.WinFsp -e";
                 body.Controls.Add(new TextBox { ReadOnly = true, Width = 640, Text = command });
                 body.Controls.Add(Ui.Button("コマンドをコピー", (_, _) => Clipboard.SetText(command)));
             }
         }
-        body.Controls.Add(Ui.Button("もう一度確認", (_, _) => { session.CheckRequirements(); Render(); }));
+        if (session.Checks.Any(c => c.Warning))
+        {
+            body.Controls.Add(Ui.Label("rclone の版が確認済みの版 (" + Doctor.ExpectedRcloneVersion + ") と違います。先へ進めますが、次のコマンドで版を合わせてください。"));
+            body.Controls.Add(new TextBox { ReadOnly = true, Width = 640, Text = Doctor.RcloneInstallCommand });
+        }
+        if (checking) body.Controls.Add(Ui.Label("rclone と WinFsp を確認しています…"));
+        else body.Controls.Add(Ui.Button("もう一度確認", async (_, _) => await CheckRequirementsAsync()));
         next.Enabled = !busy && session.Checks.Count(c => c.Name is "rclone" or "WinFsp" && c.Passed) == 2;
     }
 

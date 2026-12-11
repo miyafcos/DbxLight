@@ -66,7 +66,9 @@ internal sealed class JobProcess(ProcessStartInfo info) : IDisposable
                             StandardInput = inherited[0], StandardOutput = inherited[1], StandardError = inherited[2] },
                         Attributes = attributes
                     };
-                    string command = string.Join(' ', new[] { info.FileName }.Concat(info.ArgumentList).Select(DetachedProcess.Quote));
+                    // Launch only the absolute path found by the shared lookup; never let CreateProcess search the current directory.
+                    string executable = ExecutableResolver.Find(info.FileName) ?? throw new Win32Exception(2);
+                    string command = string.Join(' ', new[] { executable }.Concat(info.ArgumentList).Select(DetachedProcess.Quote));
                     if (!CreateProcess(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true, 0x08080404, env,
                         string.IsNullOrEmpty(info.WorkingDirectory) ? null : info.WorkingDirectory, ref startup, out ProcessInformation created))
                         throw new Win32Exception(Marshal.GetLastWin32Error());

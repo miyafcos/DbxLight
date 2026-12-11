@@ -10,14 +10,14 @@ internal static class TestWorkPaths
         Func<string, (DriveType Type, string Format)>? inspectDrive = null)
     {
         if (!string.IsNullOrWhiteSpace(configured)) return RequireLocalWorkRoot(configured, inspectDrive);
-        const string driveD = @"D:\dbxl-test";
+        const string driveD = @"D:\DbxLight-checks";
         if (hasDriveD && IsLocalFixedPath(driveD, out _, inspectDrive)) return driveD;
         if (repository is not null)
         {
             string candidate = Path.Combine(repository, "_test-work");
             if (IsLocalFixedPath(candidate, out _, inspectDrive)) return candidate;
         }
-        return RequireLocalWorkRoot(Path.Combine(temporary, "dbxl-test"), inspectDrive);
+        return RequireLocalWorkRoot(Path.Combine(temporary, "DbxLight-checks"), inspectDrive);
     }
 
     internal static bool IsLocalFixedPath(string path, out string detail,

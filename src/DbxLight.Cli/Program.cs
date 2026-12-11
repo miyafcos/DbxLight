@@ -103,13 +103,13 @@ public static class Program
                     if (rescueOptions.Rest().Length > 0 || allRescues && rescueMaximum is not null || rescueMaximum is < 1 or > 10000)
                         throw new ArgumentException("Use --all or --max 1..10000.");
                     int rescueLimit = rescueMaximum ?? 50;
-                    var rescuePage = ReadControl(() => controller.RescueList(null)).Take(allRescues ? int.MaxValue : rescueLimit + 1).ToArray();
+                    var rescuePage = ReadControl(() => controller.RescueList(null, includeRenameCopies: true)).Take(allRescues ? int.MaxValue : rescueLimit + 1).ToArray();
                     bool rescueTruncated = !allRescues && rescuePage.Length > rescueLimit;
                     var rescued = allRescues ? rescuePage : rescuePage.Take(rescueLimit).ToArray();
                     Done(new { items = rescued, truncated = rescueTruncated, maximum = allRescues ? (int?)null : rescueLimit }, () =>
                     {
                         foreach (var item in rescued)
-                            Console.WriteLine((item.RecordStatus == "unknown" ? item.RecordPath : item.CloudPath ?? item.OriginalPath) + "\t" + item.Reason + "\t" + item.DestinationPath + "\t" + item.NextAction);
+                            Console.WriteLine((item.RecordStatus == "unknown" ? item.RecordPath : item.RenameCopy?.NewPath ?? item.CloudPath ?? item.OriginalPath) + "\t" + item.Reason + "\t" + item.DestinationPath + "\t" + item.NextAction);
                         if (rescueTruncated) Console.WriteLine("続きがあります。dbxl rescue list --all で全件を確認してください。");
                     });
                     return 0;
@@ -212,7 +212,7 @@ public static class Program
                     Arity(operands, 0);
                     var checks = Doctor.Check(ReadControl(controller.Config.Load));
                     if (json) WriteJson(new { ok = checks.All(check => check.Passed), code = checks.All(check => check.Passed) ? "checked" : "check_failed", message = "Environment checks completed.", checks });
-                    else foreach (var check in checks) Console.WriteLine($"{(check.Passed ? "PASS" : "FAIL")} {check.Name}: {check.Detail}");
+                    else foreach (var check in checks) Console.WriteLine($"{(!check.Passed ? "FAIL" : check.Warning ? "WARN" : "PASS")} {check.Name}: {check.Detail}");
                     return checks.All(check => check.Passed) ? 0 : 1;
                 default: throw new ArgumentException("Unknown command: " + command);
             }
