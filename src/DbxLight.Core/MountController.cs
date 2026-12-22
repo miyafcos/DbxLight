@@ -377,6 +377,7 @@ public sealed partial class MountController
             }
             SupervisorCheckpoint?.Invoke("watch-started");
             bool watchBusy = false;
+            Stopwatch? transientFailures = null;
             while (!cancellationToken.WaitHandle.WaitOne(250))
             {
                 (RuntimeState? Current, bool Exited) observation;
@@ -406,6 +407,21 @@ public sealed partial class MountController
                     watchBusy = true;
                     continue;
                 }
+                // A scanner holding a local record must not end supervision of a healthy mount.
+                // Classified refusals (such as unsafe permissions) and lasting failures still end it.
+                catch (Exception error) when (IsTransientObservationFailure(error) &&
+                    (transientFailures is null || transientFailures.Elapsed < TransientObservationLimit))
+                {
+                    if (transientFailures is null)
+                    {
+                        transientFailures = Stopwatch.StartNew();
+                        LogEvent(ownedGeneration!.ActiveConfig, "Watch observation failed; retrying: " + error.GetType().Name + ".", false);
+                    }
+                    if (cancellationToken.WaitHandle.WaitOne(TransientObservationDelay)) break;
+                    continue;
+                }
+                if (transientFailures is not null) LogEvent(ownedGeneration!.ActiveConfig, "Watch observation recovered.", false);
+                transientFailures = null;
                 if (watchBusy) LogEvent(ownedGeneration!.ActiveConfig, "Watch observation resumed.", false);
                 watchBusy = false;
                 RuntimeState? current = observation.Current;
@@ -505,6 +521,12 @@ public sealed partial class MountController
             }
         }
     }
+
+    internal TimeSpan TransientObservationLimit { get; set; } = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan TransientObservationDelay = TimeSpan.FromSeconds(1);
+    private static bool IsTransientObservationFailure(Exception error) =>
+        PrivateJsonFile.IsTransientReplaceFailure(error) && StartupFailure.Get(error) is null &&
+        StartupFailure.CleanupFailures(error).Count == 0;
 
     private PendingUploadsException PreparationStopped(Exception? persistenceFailure)
     {
@@ -1152,7 +1174,7 @@ public sealed partial class MountController
         if (File.Exists(path)) File.Copy(path, path + ".bak-" + Guid.NewGuid().ToString("N"));
         string pending = path + ".pending-" + Guid.NewGuid().ToString("N");
         File.WriteAllText(pending, content, new UTF8Encoding(false));
-        File.Move(pending, path, overwrite: true);
+        PrivateJsonFile.ReplaceWithRetry(pending, path);
     }
 
     internal static void LogEvent(DbxConfig config, string message, bool requireControlGate = true)

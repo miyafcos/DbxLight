@@ -89,15 +89,27 @@ public sealed class StateStore
         using var directory = PrivateStateFiles.LockParent(PathName);
         PrivateStateFiles.ValidateExisting(PathName);
         string pending = PathName + ".pending-" + Guid.NewGuid().ToString("N");
-        // ACL is supplied to CreateFile by the BCL; create and write use this single stream/handle.
-        using (FileStream stream = new FileInfo(pending).Create(FileMode.CreateNew, FileSystemRights.Write,
-            FileShare.Read, 4096, FileOptions.WriteThrough, PrivateStateFiles.FileSecurity()))
+        bool pendingExists = false;
+        try
         {
-            created?.Invoke(pending);
-            byte[] content = new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(state, JsonFiles.Options) + "\n");
-            stream.Write(content); stream.Flush(flushToDisk: true);
+            // ACL is supplied to CreateFile by the BCL; create and write use this single stream/handle.
+            using (FileStream stream = new FileInfo(pending).Create(FileMode.CreateNew, FileSystemRights.Write,
+                FileShare.Read, 4096, FileOptions.WriteThrough, PrivateStateFiles.FileSecurity()))
+            {
+                pendingExists = true;
+                created?.Invoke(pending);
+                byte[] content = new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(state, JsonFiles.Options) + "\n");
+                stream.Write(content); stream.Flush(flushToDisk: true);
+            }
+            PrivateJsonFile.ReplaceWithRetry(pending, PathName);
+            pendingExists = false;
         }
-        File.Move(pending, PathName, overwrite: true);
+        finally
+        {
+            // Best effort: a cleanup failure must not replace the original save failure.
+            if (pendingExists)
+                try { File.Delete(pending); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
 }

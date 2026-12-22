@@ -192,7 +192,7 @@ public static class JsonFiles
         string content = JsonSerializer.Serialize(value, Options) + "\n";
         string pending = full + ".pending-" + Guid.NewGuid().ToString("N");
         File.WriteAllText(pending, content, new UTF8Encoding(false));
-        File.Move(pending, full, overwrite: true);
+        PrivateJsonFile.ReplaceWithRetry(pending, full);
     }
 
     public static T Read<T>(string path) where T : class

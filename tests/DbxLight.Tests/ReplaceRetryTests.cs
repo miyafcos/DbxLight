@@ -42,6 +42,33 @@ internal static class ReplaceRetryTests
                 catch (Exception e) when (PrivateJsonFile.IsTransientReplaceFailure(e)) { }
                 if (Directory.GetFiles(root, "b.json.pending-*").Length != 0) throw new Exception("Pending file left behind.");
             });
+            Check("runtime state save waits for a brief reader without delete sharing", () =>
+            {
+                var store = new StateStore(Path.Combine(root, "runtime.json"));
+                store.Save(new RuntimeState { RestartCount = 1 });
+                var reader = new FileStream(store.PathName, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var release = Task.Run(() => { Thread.Sleep(400); reader.Dispose(); });
+                var sw = Stopwatch.StartNew();
+                store.Save(new RuntimeState { RestartCount = 2 });
+                release.Wait();
+                if (sw.ElapsedMilliseconds < 300) throw new Exception("Save did not wait for the reader.");
+                if (store.Load()!.RestartCount != 2) throw new Exception("State was not replaced.");
+                if (Directory.GetFiles(root, "runtime.json.pending-*").Length != 0) throw new Exception("Pending file left behind.");
+            });
+            Check("runtime state save fails cleanly when the reader never lets go", () =>
+            {
+                var store = new StateStore(Path.Combine(root, "held.json"));
+                store.Save(new RuntimeState { RestartCount = 1 });
+                using (new FileStream(store.PathName, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    bool refused = false;
+                    try { store.Save(new RuntimeState { RestartCount = 2 }); }
+                    catch (Exception e) when (PrivateJsonFile.IsTransientReplaceFailure(e)) { refused = true; }
+                    if (!refused) throw new Exception("Save unexpectedly succeeded.");
+                }
+                if (store.Load()!.RestartCount != 1) throw new Exception("Failed save changed the state.");
+                if (Directory.GetFiles(root, "held.json.pending-*").Length != 0) throw new Exception("Pending file left behind.");
+            });
             Check("progress saves are thinned but stage changes and the last item are kept", () =>
             {
                 string state = Path.Combine(root, "s.state.json");

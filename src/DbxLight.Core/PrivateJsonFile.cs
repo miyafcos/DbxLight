@@ -42,7 +42,7 @@ internal static class PrivateJsonFile
     // FILE_SHARE_DELETE, so the replace can fail with ERROR_ACCESS_DENIED or a sharing
     // violation for a few milliseconds. Retry for about five seconds before giving up.
     internal const int ReplaceAttempts = 60;
-    private static void ReplaceWithRetry(string pending, string path)
+    internal static void ReplaceWithRetry(string pending, string path)
     {
         for (int attempt = 1; ; attempt++)
         {
